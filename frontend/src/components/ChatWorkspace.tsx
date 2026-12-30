@@ -31,7 +31,7 @@ interface ChatWorkspaceProps {
 const PRESETS = [
   {
     label: "Policy conflict",
-    prompt: "Please check refund eligibility for ORD-1005 (defective item)",
+    prompt: "Please check refund eligibility for ORD-2002 (defective item)",
   },
   {
     label: "Chaos failure",
@@ -83,7 +83,7 @@ export function ChatWorkspace({
         </Button>
       </CardHeader>
 
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/70 px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200/55 bg-white/25 px-4 py-2">
         <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
           <Sparkles className="h-3 w-3" /> Presets:
         </span>
@@ -172,17 +172,17 @@ export function ChatWorkspace({
                       <button
                         type="button"
                         onClick={() => toggleCitations(msg.id)}
-                        className="flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                        className="flex items-center gap-1 text-[11px] font-medium text-slate-600 transition-colors hover:text-slate-900"
                       >
                         {isExpanded ? (
-                          <ChevronDown className="h-3 w-3" />
+                          <ChevronDown className="h-3 w-3 transition-transform duration-200" />
                         ) : (
-                          <ChevronRight className="h-3 w-3" />
+                          <ChevronRight className="h-3 w-3 transition-transform duration-200" />
                         )}
                         Policy Citations ({msg.citations!.length})
                       </button>
                       {isExpanded && (
-                        <ul className="mt-1 space-y-1 pl-4 text-[11px] text-slate-600">
+                        <ul className="mt-1 space-y-1 pl-4 font-mono text-[11px] text-slate-600 transition-opacity duration-200">
                           {msg.citations!.map((cit) => (
                             <li key={cit} className="list-disc">
                               {cit}
@@ -201,11 +201,13 @@ export function ChatWorkspace({
 
       <form onSubmit={handleSubmit} className="flex gap-2 border-t border-slate-100 p-3">
         <input
+          id="chat-input"
+          name="chat-input"
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Type a message or order ID (e.g. Refund ORD-1005)..."
-          className="flex-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
+          className="flex-1 rounded-md border border-slate-200/80 bg-white/60 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:border-slate-400 focus:outline-none"
           disabled={loading}
         />
         <Button type="submit" size="sm" disabled={loading || !input.trim()}>

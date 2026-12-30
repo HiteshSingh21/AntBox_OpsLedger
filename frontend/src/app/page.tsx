@@ -4,6 +4,7 @@ import * as React from "react";
 import { ApprovalModal } from "@/components/ApprovalModal";
 import { BottomTables } from "@/components/BottomTables";
 import { ChatWorkspace, type ChatMessage } from "@/components/ChatWorkspace";
+import { HeroSection } from "@/components/HeroSection";
 import { StatusBar } from "@/components/StatusBar";
 import { TracePanel } from "@/components/TracePanel";
 import {
@@ -173,7 +174,7 @@ export default function OpsLedgerDashboard() {
   const failuresCount = orders.filter((o) => o.fraud_flagged).length;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen">
       <StatusBar
         online={online}
         chaosEnabled={chaosEnabled}
@@ -184,7 +185,9 @@ export default function OpsLedgerDashboard() {
         failuresCount={failuresCount}
       />
 
-      <main className="mx-auto max-w-7xl space-y-4 p-4">
+      <HeroSection />
+
+      <main id="workspace" className="mx-auto max-w-7xl scroll-mt-20 space-y-4 px-4 pb-12 pt-4">
         {errorBanner && (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {errorBanner}

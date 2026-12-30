@@ -32,6 +32,11 @@ from app.knowledge.retrieval import PolicyRetriever
 from app.models import AgentRun
 from app.services.approval_service import create_pending_approval, get_approval
 from app.services.audit_service import record_audit_log
+from app.services.chaos_service import (
+    execute_chaos_saga,
+    is_chaos_enabled,
+    recover_saga_refund,
+)
 from app.tools.eligibility import EligibilityInput, evaluate_eligibility
 from app.tools.order_lookup import (
     OrderLookupInput,
@@ -331,42 +336,123 @@ class AgentOrchestrator:
                     else:
                         from decimal import Decimal
 
-                        step_t = time.perf_counter()
-                        exec_payload = RefundInput(
-                            order_id=draft.order_id,
-                            amount=Decimal(draft.amount),
-                            idempotency_key=idempotency_key or draft.idempotency_key,
-                            approval_id=apr.approval_id,
-                        )
-                        exec_res = execute_refund(
-                            db,
-                            exec_payload,
-                            actor="agent_orchestrator",
-                            as_of_date=as_of_date,
-                        )
-                        self._add_trace(
-                            trace,
-                            state,
-                            event="refund_executed",
-                            tool="execute_refund",
-                            args={
-                                "order_id": exec_payload.order_id,
-                                "amount": str(exec_payload.amount),
-                                "idempotency_key": exec_payload.idempotency_key,
-                                "approval_id": exec_payload.approval_id,
-                            },
-                            result={
-                                "status": exec_res.status,
-                                "refund_id": exec_res.refund_id,
-                                "duplicate": exec_res.duplicate,
-                            },
-                            started_at=step_t,
-                        )
-                        citations = list(draft.policy_references)
-                        if exec_res.status in ("completed", "duplicate"):
-                            state.stage = ConversationStage.COMPLETED
-                            state.pending_draft = None
-                        reply = exec_res.message
+                        idem_key = idempotency_key or draft.idempotency_key
+                        amount_dec = Decimal(draft.amount)
+
+                        if is_chaos_enabled() and draft.order_id == "ORD-CHAOS-002":
+                            saga_t = time.perf_counter()
+                            saga_res = execute_chaos_saga(
+                                db,
+                                order_id=draft.order_id,
+                                idempotency_key=idem_key,
+                                amount=amount_dec,
+                                approval_id=apr.approval_id,
+                            )
+                            self._add_trace(
+                                trace,
+                                state,
+                                event="shipment_cancelled",
+                                tool="cancel_shipment_for_order",
+                                args={"order_id": draft.order_id},
+                                result={"shipment_cancelled": saga_res.get("shipment_cancelled", False)},
+                                started_at=saga_t,
+                            )
+                            if saga_res.get("status") == "timeout":
+                                self._add_trace(
+                                    trace,
+                                    state,
+                                    event="refund_timeout",
+                                    tool="execute_chaos_saga",
+                                    args={
+                                        "order_id": draft.order_id,
+                                        "idempotency_key": idem_key,
+                                        "amount": str(amount_dec),
+                                    },
+                                    result={"status": "timeout", "error": saga_res.get("error")},
+                                    started_at=saga_t,
+                                )
+
+                            rec_t = time.perf_counter()
+                            self._add_trace(
+                                trace,
+                                state,
+                                event="status_check_same_idempotency_key",
+                                tool="recover_saga_refund",
+                                args={"order_id": draft.order_id, "idempotency_key": idem_key},
+                                result={"checking_persisted_status": True},
+                                started_at=rec_t,
+                            )
+                            rec_res = recover_saga_refund(
+                                db,
+                                order_id=draft.order_id,
+                                idempotency_key=idem_key,
+                                amount=amount_dec,
+                                approval_id=apr.approval_id,
+                            )
+                            self._add_trace(
+                                trace,
+                                state,
+                                event="reconciled_or_escalated",
+                                tool="recover_saga_refund",
+                                args={"order_id": draft.order_id, "idempotency_key": idem_key},
+                                result=rec_res,
+                                retries=1 if saga_res.get("status") == "timeout" else 0,
+                                started_at=rec_t,
+                            )
+                            citations = list(draft.policy_references)
+                            if rec_res.get("status") == "completed":
+                                state.stage = ConversationStage.COMPLETED
+                                state.pending_draft = None
+                                reply = (
+                                    f"Chaos Mode saga completed for `{draft.order_id}` after timeout "
+                                    f"and safe reconciliation (`{rec_res.get('action')}`, "
+                                    f"refund `{rec_res.get('refund_id')}`, key `{idem_key}`)."
+                                )
+                            else:
+                                state.stage = ConversationStage.ESCALATED
+                                escalated = True
+                                status = "escalated"
+                                reply = (
+                                    f"Chaos Mode saga for `{draft.order_id}` escalated safely "
+                                    f"(`{rec_res.get('action')}`, key `{idem_key}`). No blind duplicate refund issued."
+                                )
+                        else:
+                            step_t = time.perf_counter()
+                            exec_payload = RefundInput(
+                                order_id=draft.order_id,
+                                amount=amount_dec,
+                                idempotency_key=idem_key,
+                                approval_id=apr.approval_id,
+                            )
+                            exec_res = execute_refund(
+                                db,
+                                exec_payload,
+                                actor="agent_orchestrator",
+                                as_of_date=as_of_date,
+                            )
+                            self._add_trace(
+                                trace,
+                                state,
+                                event="refund_executed",
+                                tool="execute_refund",
+                                args={
+                                    "order_id": exec_payload.order_id,
+                                    "amount": str(exec_payload.amount),
+                                    "idempotency_key": exec_payload.idempotency_key,
+                                    "approval_id": exec_payload.approval_id,
+                                },
+                                result={
+                                    "status": exec_res.status,
+                                    "refund_id": exec_res.refund_id,
+                                    "duplicate": exec_res.duplicate,
+                                },
+                                started_at=step_t,
+                            )
+                            citations = list(draft.policy_references)
+                            if exec_res.status in ("completed", "duplicate"):
+                                state.stage = ConversationStage.COMPLETED
+                                state.pending_draft = None
+                            reply = exec_res.message
                 else:
                     # Run order_lookup -> injection check on customer_notes -> eligibility check
                     order_id = state.active_order_id

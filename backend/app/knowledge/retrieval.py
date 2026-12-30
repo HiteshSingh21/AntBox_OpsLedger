@@ -163,14 +163,21 @@ class PolicyRetriever:
         self.backend = "custom" if (embedder is not None or embed_fn is not None) else "sentence-transformers"
 
         if self._embed_fn is None and self._embedder is None:
-            try:
-                import sentence_transformers  # noqa: F401
+            use_st = os.getenv("USE_SENTENCE_TRANSFORMERS", "false").lower() in ("1", "true", "yes")
+            if use_st:
+                try:
+                    import sentence_transformers  # noqa: F401
 
-                self._embedder = SentenceTransformerEmbedder()
-                self.backend = "sentence-transformers"
-            except Exception:
-                if not use_local_fallback:
-                    raise
+                    self._embedder = SentenceTransformerEmbedder()
+                    self.backend = "sentence-transformers"
+                except Exception:
+                    if not use_local_fallback:
+                        raise
+                    bow = LocalBowEmbedder()
+                    bow.fit([self._chunk_text(c) for c in self.chunks])
+                    self._embedder = bow
+                    self.backend = "local-bow-tfidf"
+            else:
                 bow = LocalBowEmbedder()
                 bow.fit([self._chunk_text(c) for c in self.chunks])
                 self._embedder = bow

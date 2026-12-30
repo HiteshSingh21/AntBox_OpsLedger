@@ -60,7 +60,7 @@ export function TracePanel({ trace, loading }: TracePanelProps) {
           trace.trace.map((step) => (
             <div
               key={`${trace.run_id}-${step.step}`}
-              className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 text-xs"
+              className="rounded-md border border-slate-200/90 bg-slate-50/70 p-2.5 text-xs transition-all duration-150 hover:border-slate-300 hover:bg-white"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5">

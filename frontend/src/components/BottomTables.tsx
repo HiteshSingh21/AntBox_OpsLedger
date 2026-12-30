@@ -80,7 +80,7 @@ export function BottomTables({ orders, refunds }: BottomTablesProps) {
                           {order.status}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono">
+                      <TableCell className="font-mono tabular-nums">
                         {order.amount} {order.currency}
                       </TableCell>
                       <TableCell>
@@ -126,7 +126,7 @@ export function BottomTables({ orders, refunds }: BottomTablesProps) {
                         {refund.refund_id}
                       </TableCell>
                       <TableCell className="font-mono">{refund.order_id}</TableCell>
-                      <TableCell className="font-mono">${refund.amount}</TableCell>
+                      <TableCell className="font-mono tabular-nums">${refund.amount}</TableCell>
                       <TableCell>
                         <Badge variant={refund.status === "completed" ? "success" : "secondary"}>
                           {refund.status}

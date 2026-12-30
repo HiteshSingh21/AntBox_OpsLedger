@@ -55,7 +55,7 @@ export function ApprovalModal({
           </div>
           <div>
             <span className="text-slate-500">Requested Amount</span>
-            <p className="font-semibold text-slate-900">${approval.requested_amount}</p>
+            <p className="font-mono font-semibold tabular-nums text-slate-900">${approval.requested_amount}</p>
           </div>
           <div>
             <span className="text-slate-500">Current Status</span>
@@ -68,8 +68,12 @@ export function ApprovalModal({
         </div>
 
         <div>
-          <label className="mb-1 block font-medium text-slate-700">Reviewer Identity</label>
+          <label htmlFor="approval-reviewer" className="mb-1 block font-medium text-slate-700">
+            Reviewer Identity
+          </label>
           <input
+            id="approval-reviewer"
+            name="approval-reviewer"
             type="text"
             value={reviewer}
             onChange={(e) => setReviewer(e.target.value)}
@@ -78,8 +82,12 @@ export function ApprovalModal({
         </div>
 
         <div>
-          <label className="mb-1 block font-medium text-slate-700">Notes / Rejection Reason</label>
+          <label htmlFor="approval-reason" className="mb-1 block font-medium text-slate-700">
+            Notes / Rejection Reason
+          </label>
           <input
+            id="approval-reason"
+            name="approval-reason"
             type="text"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
