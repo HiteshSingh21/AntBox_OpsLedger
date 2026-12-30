@@ -35,9 +35,9 @@ export function TracePanel({ trace, loading }: TracePanelProps) {
             >
               {trace.status}
             </Badge>
-            <Badge variant="secondary" className="gap-1 text-[10px]">
+            <Badge variant="secondary" className="gap-1 font-mono text-[10px]">
               <Clock className="h-2.5 w-2.5" />
-              {trace.duration_ms ?? 0}ms
+              Total: {trace.duration_ms ?? 0}ms
             </Badge>
           </div>
         )}
@@ -81,7 +81,10 @@ export function TracePanel({ trace, loading }: TracePanelProps) {
                       <RefreshCw className="h-2.5 w-2.5" /> {step.retries} retries
                     </Badge>
                   )}
-                  <span>{step.duration_ms ?? 0}ms</span>
+                  <Badge variant="outline" className="gap-1 font-mono text-[10px]">
+                    <Clock className="h-2.5 w-2.5" />
+                    {step.duration_ms ?? 0}ms
+                  </Badge>
                 </div>
               </div>
 

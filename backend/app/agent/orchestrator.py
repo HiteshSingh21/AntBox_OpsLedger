@@ -27,6 +27,7 @@ from app.agent.state import (
     MaxStepsExceededError,
     PendingApprovalDraft,
 )
+from app.knowledge.grounding import GROUNDING_FALLBACK_MESSAGE, verify_grounding
 from app.knowledge.retrieval import PolicyRetriever
 from app.models import AgentRun
 from app.services.approval_service import create_pending_approval, get_approval
@@ -474,6 +475,58 @@ class AgentOrchestrator:
                 details={"run_id": run_id, "max_steps": self.max_steps, "error": str(exc)},
             )
             reply = f"Escalated: {exc}"
+
+        # Final grounding verification gate before returning the assistant reply
+        if status == "completed" and reply:
+            from decimal import Decimal
+
+            allowed_amounts: list[Decimal] = []
+            if state.pending_draft is not None:
+                allowed_amounts.append(Decimal(state.pending_draft.amount))
+                allowed_amounts.append(Decimal(state.pending_draft.restocking_fee))
+            for step in trace:
+                res_data = step.get("result") or {}
+                if step.get("tool") == "evaluate_eligibility":
+                    for key in ("refundable_amount", "restocking_fee"):
+                        if res_data.get(key) is not None:
+                            allowed_amounts.append(Decimal(str(res_data[key])))
+                elif step.get("tool") == "execute_refund":
+                    args_data = step.get("args") or {}
+                    if args_data.get("amount") is not None:
+                        allowed_amounts.append(Decimal(str(args_data["amount"])))
+
+            grounding_t = time.perf_counter()
+            grounding = verify_grounding(
+                reply,
+                allowed_amounts=allowed_amounts,
+                allowed_citations=citations,
+            )
+            if not grounding.grounded:
+                record_audit_log(
+                    db,
+                    order_id=state.active_order_id,
+                    action="grounding_check_failed",
+                    actor="agent_orchestrator",
+                    details={
+                        "run_id": run_id,
+                        **grounding.to_dict(),
+                    },
+                )
+                try:
+                    self._add_trace(
+                        trace,
+                        state,
+                        event="grounding_check_failed",
+                        message=f"Blocked ungrounded draft: {grounding.reason}",
+                        result=grounding.to_dict(),
+                        started_at=grounding_t,
+                    )
+                except MaxStepsExceededError:
+                    pass
+                escalated = True
+                status = "grounding_blocked"
+                reply = GROUNDING_FALLBACK_MESSAGE
+                citations = []
 
         total_ms = int((time.perf_counter() - turn_start) * 1000)
         save_conversation_state(db, conv, state)

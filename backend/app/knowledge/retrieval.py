@@ -11,6 +11,7 @@ from app.knowledge.ingestion import PolicyChunk, ingest_policy_documents
 
 DEFAULT_EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 DEFAULT_CONFIDENCE_THRESHOLD = float(os.getenv("RETRIEVAL_CONFIDENCE_THRESHOLD", "0.35"))
+DEFAULT_RRF_K = 60
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -115,6 +116,8 @@ class RetrievedChunk:
     priority: str
     score: float
     citation: str
+    rrf_score: float = 0.0
+    bm25_score: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -174,6 +177,17 @@ class PolicyRetriever:
                 self.backend = "local-bow-tfidf"
 
         self._embeddings: list[list[float]] = self._embed([self._chunk_text(c) for c in self.chunks])
+        self._tokenized_corpus: list[list[str]] = [
+            _TOKEN_RE.findall(self._chunk_text(c).lower()) for c in self.chunks
+        ]
+        self._bm25: Any = None
+        if self._tokenized_corpus:
+            try:
+                from rank_bm25 import BM25Okapi
+
+                self._bm25 = BM25Okapi(self._tokenized_corpus)
+            except Exception:
+                self._bm25 = None
 
     @staticmethod
     def _chunk_text(chunk: PolicyChunk) -> str:
@@ -192,8 +206,13 @@ class PolicyRetriever:
         query: str,
         top_k: int = 5,
         confidence_threshold: float | None = None,
+        rrf_k: int = DEFAULT_RRF_K,
     ) -> RetrievalResult:
-        """Return top-k matching chunks and set abstain=True if top score < threshold."""
+        """Hybrid BM25 + vector retrieval merged via Reciprocal Rank Fusion (k=60).
+
+        Uses vector cosine similarity for the abstention confidence threshold so
+        unknown queries still return abstain=True.
+        """
         threshold = self.confidence_threshold if confidence_threshold is None else confidence_threshold
         if not query.strip() or not self.chunks:
             return RetrievalResult(
@@ -206,28 +225,60 @@ class PolicyRetriever:
             )
 
         query_vec = self._embed([query])[0]
-        scored: list[tuple[float, PolicyChunk]] = [
-            (_cosine_similarity(query_vec, doc_vec), chunk)
-            for doc_vec, chunk in zip(self._embeddings, self.chunks)
+        vector_scores = [
+            float(_cosine_similarity(query_vec, doc_vec))
+            for doc_vec in self._embeddings
         ]
-        scored.sort(key=lambda pair: pair[0], reverse=True)
-
-        top_score = float(scored[0][0]) if scored else 0.0
+        top_score = max(vector_scores) if vector_scores else 0.0
         abstain = top_score < threshold
+
+        # Rank indices by vector similarity (1-indexed for RRF)
+        vector_order = sorted(
+            range(len(self.chunks)),
+            key=lambda i: vector_scores[i],
+            reverse=True,
+        )
+        rrf_scores: dict[int, float] = {}
+        for rank, idx in enumerate(vector_order, start=1):
+            rrf_scores[idx] = rrf_scores.get(idx, 0.0) + (1.0 / (rrf_k + rank))
+
+        # BM25 keyword retrieval + RRF merge
+        bm25_scores: list[float] = [0.0] * len(self.chunks)
+        if self._bm25 is not None:
+            query_tokens = _TOKEN_RE.findall(query.lower())
+            if query_tokens:
+                raw_bm25 = self._bm25.get_scores(query_tokens)
+                bm25_scores = [float(s) for s in raw_bm25]
+                bm25_order = sorted(
+                    range(len(self.chunks)),
+                    key=lambda i: bm25_scores[i],
+                    reverse=True,
+                )
+                for rank, idx in enumerate(bm25_order, start=1):
+                    rrf_scores[idx] = rrf_scores.get(idx, 0.0) + (1.0 / (rrf_k + rank))
+
+        # Sort primarily by fused RRF score, tie-break by vector similarity
+        merged_order = sorted(
+            range(len(self.chunks)),
+            key=lambda i: (rrf_scores.get(i, 0.0), vector_scores[i]),
+            reverse=True,
+        )
 
         results = [
             RetrievedChunk(
-                chunk_id=chunk.chunk_id,
-                document_id=chunk.document_id,
-                section=chunk.section,
-                text=chunk.text,
-                effective_from=chunk.effective_from,
-                category=chunk.category,
-                priority=chunk.priority,
-                score=round(float(score), 4),
-                citation=format_citation(chunk.document_id, chunk.section),
+                chunk_id=self.chunks[idx].chunk_id,
+                document_id=self.chunks[idx].document_id,
+                section=self.chunks[idx].section,
+                text=self.chunks[idx].text,
+                effective_from=self.chunks[idx].effective_from,
+                category=self.chunks[idx].category,
+                priority=self.chunks[idx].priority,
+                score=round(vector_scores[idx], 4),
+                citation=format_citation(self.chunks[idx].document_id, self.chunks[idx].section),
+                rrf_score=round(rrf_scores.get(idx, 0.0), 6),
+                bm25_score=round(bm25_scores[idx], 4),
             )
-            for score, chunk in scored[:top_k]
+            for idx in merged_order[:top_k]
         ]
 
         return RetrievalResult(
@@ -236,5 +287,5 @@ class PolicyRetriever:
             top_score=round(top_score, 4),
             threshold=threshold,
             abstain=abstain,
-            backend=self.backend,
+            backend=f"{self.backend}+bm25-rrf" if self._bm25 is not None else self.backend,
         )
