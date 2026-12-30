@@ -136,6 +136,19 @@ def check_eligibility_endpoint(
     return data
 
 
+@router.get("/approvals")
+def list_approvals(
+    status: str | None = None,
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List approval requests, optionally filtered by status."""
+    stmt = select(Approval).order_by(Approval.created_at.desc())
+    if status:
+        stmt = stmt.where(Approval.status == status)
+    rows = db.execute(stmt).scalars().all()
+    return [_serialize_approval(a) for a in rows]
+
+
 @router.post("/approvals")
 def create_approval_endpoint(
     payload: CreateApprovalRequest,
