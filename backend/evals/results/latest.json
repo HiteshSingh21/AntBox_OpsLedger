@@ -1,0 +1,39 @@
+{
+  "generated_at": "2026-12-30T15:06:38.476772+00:00",
+  "exit_code": 0,
+  "total_cases": 15,
+  "passed": 15,
+  "failed": 0,
+  "groups": {
+    "policy_conflicts": {
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "rate": "3/3"
+    },
+    "multi_step": {
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "rate": "3/3"
+    },
+    "chaos": {
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "rate": "3/3"
+    },
+    "abstention": {
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "rate": "3/3"
+    },
+    "injection": {
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "rate": "3/3"
+    }
+  }
+}
