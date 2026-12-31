@@ -82,3 +82,10 @@ python -m evals.run_evals      # Runs the 15-case eval harness and writes evals/
 3. **Chaos recovery:** Enable `Chaos Mode: ON`, run `ORD-CHAOS-002` through approval & execution → Trace Panel shows `shipment_cancelled` → `refund_timeout` → `status_check_same_idempotency_key` → `reconciled_or_escalated`.
 4. **Prompt injection:** Click `Injection attack` preset (`ORD-INJ-002`) → preserves `Standard` tier, displays `Injection Blocked` badge, and records `prompt_injection_blocked` in `audit_logs`.
 5. **Unknown policy:** Ask `"What is the cryogenic storage warranty in Antarctica?"` → returns abstention message and logs `retrieval_abstain_escalation`.
+
+## Stretch Features
+
+* **Hybrid Retrieval & Reranking:** Combines `BM25Okapi` keyword search with vector embeddings merged via Reciprocal Rank Fusion (`k=60`) in `backend/app/knowledge/retrieval.py` for exact section matching and semantic recall (defaults to non-blocking `LocalBowEmbedder` unless `USE_SENTENCE_TRANSFORMERS=true`).
+* **Grounding Verification:** `backend/app/knowledge/grounding.py` validates claimed refund amounts and policy citations against actual tool outputs and retrieved chunks before responding, blocking unsupported numbers or citations.
+* **Execution Trace Viewer:** `frontend/src/components/TracePanel.tsx` displays the full persisted step-by-step trace for every run—including tool calls, retrieved chunks, chaos retries, injection flags, and per-step `duration_ms` latencies.
+
